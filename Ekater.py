@@ -196,17 +196,17 @@ mdl.set_dbl_param("time_limit", 360)
 varsb = {}
 varse = {}
 for i in range(len(edges)):
-    v = mdl.add_variable(0, 1e6, var_name=f'flow b {i}')
+    v = mdl.add_variable(0, 1e6, var_name=f'flow_b_{i}')
     varsb[edges[i]] = v
-    v = mdl.add_variable(0, 1e6, var_name=f'flow e {i}')
+    v = mdl.add_variable(0, 1e6, var_name=f'flow_e_{i}')
     varse[edges[i]] = v
 
 disbp = {}
 disbm = {}
 for i in range(len(nodes)):
-    v = mdl.add_variable(0, 1e6, var_name=f'disbp {i}')
+    v = mdl.add_variable(0, 1e6, var_name=f'disbp_{i}')
     disbp[nodes[i]] = v
-    vm = mdl.add_variable(0, 1e6, var_name=f'disbm {i}')
+    vm = mdl.add_variable(0, 1e6, var_name=f'disbm_{i}')
     disbm[nodes[i]] = vm
 
 for n in range(len(nodes)):
@@ -305,6 +305,7 @@ for b in borders:
 for n in supply:
     supply[n] = supply[n] - result.get_variable_value(disbp[n]) + result.get_variable_value(disbm[n])
 
+result.write_solution("out.sol")
 
 coeff = {}
 # новые ,посчитвнные по максимальному потоку из АСТРы
@@ -351,4 +352,67 @@ coeff[e] = 6.94444E-06 # Башкортостан-Карталы(рев)
 e = list(filter(lambda x: x.id == 8, edges))[0]
 coeff[e] = 6.94444E-06 # Башкортостан-Карталы
 
+n = len(edges)
+## TTR sol
+# x0 = [varsb[e].varValue for e in edges] + [varse[e].varValue for e in edges] + [0] + [0]
+x0 = [result.get_variable_value(varsb[e]) for e in edges] + [result.get_variable_value(varse[e]) for e in edges] \
++ [0 for e in nodes]+ [0 for e in nodes] +[0]
 
+
+mdl = ap.Model("nlp")
+mdl.set_dbl_param("time_limit", 360)
+
+varsb = {}
+varse = {}
+for i in range(len(edges)):
+    v = mdl.add_variable(0, 1e6, var_name=f'flow_b_{i}')
+    varsb[edges[i]] = v
+    v = mdl.add_variable(0, 1e6, var_name=f'flow_e_{i}')
+    varse[edges[i]] = v
+
+disbp = {}
+disbm = {}
+for i in range(len(nodes)):
+    v = mdl.add_variable(0, 1e6, var_name=f'disbp_{i}')
+    disbp[nodes[i]] = v
+    vm = mdl.add_variable(0, 1e6, var_name=f'disbm_{i}')
+    disbm[nodes[i]] = vm
+
+prodp = {}
+for i in range(1):
+    v = mdl.add_variable(0, 1e6, var_name=f"prod{i}")
+    prodp[i] = v
+
+def objective(x, disbp, disbm, prodp):
+    goal_cube = 0
+    for e in edges:
+        if e in coeff:
+            goal_cube += coeff[e] * x[e] * x[e] * x[e]
+    for n in nodes:
+        goal_cube += 1e-5 * (disbp[n] + disbm[n])
+    goal_cube += 1e-3 * prodp[0]
+    return goal_cube
+
+
+def sn(x):
+    goal_cube = 0
+    for e in edges:
+        if e in coeff:
+            goal_cube += coeff[e] * x[e] * x[e] * x[e]
+    return goal_cube
+
+goal = mdl.add_variable(0, 1e4, var_name="goal")
+
+goal_cube = objective(varsb, disbp, disbm, prodp)
+stn = sn(varsb)
+
+mdl.add_general_constraint(goal_cube, goal, "criterion")
+mdl.set_objective(goal, ap.objective_sense.minimize)
+
+varsb_sol = x0[:len(len(varsb))]
+
+goal_x0 = objective(varsb_sol)
+print('goal(x0)', goal_x0)
+
+sn_0 = sn(varsb_sol)
+print('sn(x0)', sn_0)
