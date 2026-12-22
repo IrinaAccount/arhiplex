@@ -2,6 +2,7 @@
 import time
 
 import arhiplexpy as ap
+import numpy as np
 
 class Edge:
     def __init__(self, id, n):
@@ -362,57 +363,175 @@ x0 = [result.get_variable_value(varsb[e]) for e in edges] + [result.get_variable
 mdl = ap.Model("nlp")
 mdl.set_dbl_param("time_limit", 360)
 
-varsb = {}
-varse = {}
+varsbn = {}
+varsen = {}
 for i in range(len(edges)):
     v = mdl.add_variable(0, 1e6, var_name=f'flow_b_{i}')
-    varsb[edges[i]] = v
+    varsbn[edges[i]] = v
     v = mdl.add_variable(0, 1e6, var_name=f'flow_e_{i}')
-    varse[edges[i]] = v
+    varsen[edges[i]] = v
 
-disbp = {}
-disbm = {}
+disbpn = {}
+disbmn = {}
 for i in range(len(nodes)):
     v = mdl.add_variable(0, 1e6, var_name=f'disbp_{i}')
-    disbp[nodes[i]] = v
+    disbpn[nodes[i]] = v
     vm = mdl.add_variable(0, 1e6, var_name=f'disbm_{i}')
-    disbm[nodes[i]] = vm
+    disbmn[nodes[i]] = vm
 
-prodp = {}
+z = {}
+for i in range(len(edges)):
+    right = 0
+    if edges[i] in consumption:
+        right += consumption[edges[i]]
+    v = mdl.add_variable(right, right*1.05, var_name=f'flow_aux_{i}')
+    z[edges[i]] = v
+
+total_sn = 1.12
+var_sn =  mdl.add_variable(total_sn, total_sn*1.05, var_name=f'sn_aux_{i}')
+fl_rest1 = mdl.add_variable(2.93, 2.93*1.05, var_name=f'sn_aux_{1}')
+fl_rest2 = mdl.add_variable(0.95, 0.95*1.05, var_name=f'sn_aux_{2}')
+fl_rest1 = mdl.add_variable(0, 0*1.05, var_name=f'sn_aux_{3}')
+
+prodpn = {}
 for i in range(1):
     v = mdl.add_variable(0, 1e6, var_name=f"prod{i}")
-    prodp[i] = v
+    prodpn[i] = v
 
-def objective(x, disbp, disbm, prodp):
+def objective(varsb, disbp, disbm, prodp):
     goal_cube = 0
     for e in edges:
         if e in coeff:
-            goal_cube += coeff[e] * x[e] * x[e] * x[e]
+            goal_cube += coeff[e] * varsb[e] * varsb[e] * varsb[e]
     for n in nodes:
         goal_cube += 1e-5 * (disbp[n] + disbm[n])
     goal_cube += 1e-3 * prodp[0]
     return goal_cube
 
 
-def sn(x):
+def sn(varsb):
     goal_cube = 0
     for e in edges:
         if e in coeff:
-            goal_cube += coeff[e] * x[e] * x[e] * x[e]
+            goal_cube += coeff[e] * varsb[e] * varsb[e] * varsb[e]
     return goal_cube
 
 goal = mdl.add_variable(0, 1e4, var_name="goal")
 
-goal_cube = objective(varsb, disbp, disbm, prodp)
+goal_cube = objective(varsbn, disbpn, disbmn, prodpn)
 stn = sn(varsb)
 
 mdl.add_general_constraint(goal_cube, goal, "criterion")
 mdl.set_objective(goal, ap.objective_sense.minimize)
 
-varsb_sol = x0[:len(len(varsb))]
+varsb_sol = x0[:len(varsb)]
+varse_sol = x0[len(varsb):2*len(varsb)]
+disbp_sol = x0[len(varsb)*2:len(varsb)*2+len(disbp)]
+disbm_sol = x0[len(varsb)*2+len(disbp):len(varsb)*2+2*len(disbp)]
+prodp_sol = x0[len(varsb)*2+2*len(disbp):len(x0)]
 
-goal_x0 = objective(varsb_sol)
+varsb_sol = dict(list(zip(edges, varsb_sol)))
+varse_sol = dict(list(zip(edges, varse_sol)))
+disbp_sol = dict(list(zip(nodes, disbp_sol)))
+disbm_sol = dict(list(zip(nodes, disbm_sol)))
+prodp_sol = dict(list(zip([0], prodp_sol)))
+
+goal_x0 = objective(varsb_sol, disbp_sol, disbm_sol, prodp_sol)
 print('goal(x0)', goal_x0)
 
 sn_0 = sn(varsb_sol)
 print('sn(x0)', sn_0)
+
+
+def constraints(varsb, varse, disbp, disbm, debug=False):
+    cons = []
+    for n in range(len(nodes)):
+        right = 0
+        if nodes[n] in supply:
+            right -= supply[nodes[n]]
+        if nodes[n] in borders:
+            right += borders[nodes[n]]
+        left = 0
+        for e in nodes[n].edges_to:
+            left += varse[e]
+        for e in nodes[n].edges_from:
+            left -= varsb[e]
+        if n == 0 or n == 4:
+            left += disbp[nodes[n]]
+            left -= disbm[nodes[n]]
+        if not debug:
+            cons.append(mdl.add_constraint(left == right, f"bal_n{n}"))
+
+    for e in range(len(edges)-3):
+        left = varsb[edges[e]] - varse[edges[e]]
+        if edges[e] in coeff:
+            left -= coeff[edges[e]] * varsb[edges[e]] * varsb[edges[e]] * varsb[edges[e]]
+        right = 0
+        if edges[e] in consumption:
+            right += consumption[edges[e]]
+        if e == 9:
+            e1 = 11
+            left += varsb[edges[e1]] - varse[edges[e1]]
+            if edges[e1] in coeff:
+                left -= coeff[edges[e1]] * varsb[edges[e1]] * varsb[edges[e1]] * varsb[edges[e1]]
+            if edges[e1] in consumption:
+                right += consumption[edges[e1]]
+        if e == 8:
+            e1 = 12
+            left += varsb[edges[e1]] - varse[edges[e1]]
+            if edges[e1] in coeff:
+                left -= coeff[edges[e1]] * varsb[edges[e1]] * varsb[edges[e1]] * varsb[edges[e1]]
+            if edges[e1] in consumption:
+                right += consumption[edges[e1]]
+        if e == 5:
+            e1 = 13
+            left += varsb[edges[e1]] - varse[edges[e1]]
+            if edges[e1] in coeff:
+                left -= coeff[edges[e1]] * varsb[edges[e1]] * varsb[edges[e1]] * varsb[edges[e1]]
+            if edges[e1] in consumption:
+                right += consumption[edges[e1]]
+        if not debug:
+            cons.append(mdl.add_general_constraint(left, z[edges[e]],  f"bal_e{n}"))
+        else:
+            cons.append(left)
+
+    return np.array(cons)
+
+constraints(varsb, varse, disbp, disbm)
+
+
+print("constraint_x0", constraints(varsb_sol, varse_sol, disbp_sol, disbm_sol, debug=True))
+
+def constraints_eq(varsb, varse, disbp, disbm, propdn,  var_sn, fl_rest1,fl_rest2,fl_rest3,debug=False):
+    cons = []
+    sn = 0
+    for e in range(len(edges)):
+        if edges[e] in coeff:
+            sn -= coeff[edges[e]] * varsb[edges[e]] * varsb[edges[e]] * varsb[edges[e]]
+    F = sn + 1.12 - prodpn[0]
+    cons.append(mdl.add_general_constraint(sn - prodpn[0], var_sn, f"sn_e{n}"))
+    # revers
+    e = 9
+    F1 = varsb[e] - 29.3 #- x[2*len(edges)+10] # add disbal if it wxists
+
+    cons.append(F1)
+    if debug:
+        cons.append(mdl.add_general_constraint(varsb[e], fl_rest1, f"flow_rest{e}"))
+    e = 8
+    F1 = varsb[e] - 0.95 #- x[2*len(edges)+9]
+    cons.append(F1)
+
+    if debug:
+        cons.append(mdl.add_general_constraint(varsb[e], fl_rest2, f"flow_rest{e}"))
+    e = 2
+    F1 = varsb[edges[13]] - varse[edges[2]]+varsb[edges[6]]
+    cons.append(F1)
+
+    if debug:
+        cons.append(mdl.add_general_constraint(F1, fl_rest3, f"flow_rest{e}"))
+
+    return np.array(cons)
+
+constraints_eq(varsb, varse, disbp, disbm, propdn,  var_sn, fl_rest1,fl_rest2,fl_rest3,debug=False)
+
+constraints_eq(varsb, varse, disbp, disbm, propdn,  var_sn, fl_rest1,fl_rest2,fl_rest3,debug=True)
