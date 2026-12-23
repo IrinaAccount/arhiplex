@@ -384,11 +384,11 @@ for i in range(len(edges)):
     right = 0
     if edges[i] in consumption:
         right += consumption[edges[i]]
-    v = mdl.add_variable(right, right*1.05, var_name=f'flow_aux_{i}')
+    v = mdl.add_variable(-np.inf, right, var_name=f'flow_aux_{i}')
     z[edges[i]] = v
 
 total_sn = 1.12
-var_sn =  mdl.add_variable(total_sn, total_sn*1.05, var_name=f'sn_aux_{i}')
+var_sn =  mdl.add_variable(-1.05*total_sn, total_sn, var_name=f'sn_aux_{i}')
 fl_rest1 = mdl.add_variable(2.93, 2.93*1.05, var_name=f'sn_aux_{1}')
 fl_rest2 = mdl.add_variable(0.95, 0.95*1.05, var_name=f'sn_aux_{2}')
 fl_rest3 = mdl.add_variable(0, 0*1.05, var_name=f'sn_aux_{3}')
@@ -456,9 +456,9 @@ def constraints(varsb, varse, disbp, disbm, debug=False):
             left += varse[e]
         for e in nodes[n].edges_from:
             left -= varsb[e]
-        if n == 0 or n == 4:
+        if n == 0:
             left += disbp[nodes[n]]
-            left -= disbm[nodes[n]]
+            #left -= disbm[nodes[n]]
         if not debug:
             cons.append(mdl.add_constraint(left == right, f"bal_n{n}"))
         else:
@@ -518,6 +518,7 @@ def constraints_eq(varsb, varse, disbp, disbm, prodp, debug=False):
     else:
         cons.append(sn + 1.12 - prodp[0])
     # revers
+    left = 0
     e = 9
     #F1 = varsb[e] - 29.3 #- x[2*len(edges)+10] # add disbal if it wxists
     left += varsb[edges[e]]
@@ -526,6 +527,7 @@ def constraints_eq(varsb, varse, disbp, disbm, prodp, debug=False):
         cons.append(mdl.add_general_constraint(left, fl_rest1, f"flow_rest{e}"))
     else:
         cons.append(varsb[edges[e]] - 29.3)
+    left = 0
     e = 8
     #F1 = varsb[e] - 0.95 #- x[2*len(edges)+9]
     left += varsb[edges[e]]
@@ -533,6 +535,7 @@ def constraints_eq(varsb, varse, disbp, disbm, prodp, debug=False):
         cons.append(mdl.add_general_constraint(left, fl_rest2, f"flow_rest{e}"))
     else:
         cons.append(varsb[edges[e]] - 0.95)
+    left = 0
     e = 2
     #F1 = varsb[edges[13]] - varse[edges[2]]+varsb[edges[6]]
 
