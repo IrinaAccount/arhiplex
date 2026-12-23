@@ -388,7 +388,7 @@ for i in range(len(edges)):
     z[edges[i]] = v
 
 total_sn = 1.12
-var_sn =  mdl.add_variable(-1.05*total_sn, total_sn, var_name=f'sn_aux_{i}')
+var_sn =  mdl.add_variable(-1.05*total_sn, -total_sn, var_name=f'sn_aux_{i}')
 fl_rest1 = mdl.add_variable(2.93, 2.93*1.05, var_name=f'sn_aux_{1}')
 fl_rest2 = mdl.add_variable(0.95, 0.95*1.05, var_name=f'sn_aux_{2}')
 fl_rest3 = mdl.add_variable(0, 0*1.05, var_name=f'sn_aux_{3}')
