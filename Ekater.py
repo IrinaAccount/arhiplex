@@ -391,7 +391,7 @@ total_sn = 1.12
 var_sn =  mdl.add_variable(total_sn, total_sn*1.05, var_name=f'sn_aux_{i}')
 fl_rest1 = mdl.add_variable(2.93, 2.93*1.05, var_name=f'sn_aux_{1}')
 fl_rest2 = mdl.add_variable(0.95, 0.95*1.05, var_name=f'sn_aux_{2}')
-fl_rest1 = mdl.add_variable(0, 0*1.05, var_name=f'sn_aux_{3}')
+fl_rest3 = mdl.add_variable(0, 0*1.05, var_name=f'sn_aux_{3}')
 
 prodpn = {}
 for i in range(1):
@@ -461,6 +461,8 @@ def constraints(varsb, varse, disbp, disbm, debug=False):
             left -= disbm[nodes[n]]
         if not debug:
             cons.append(mdl.add_constraint(left == right, f"bal_n{n}"))
+        else:
+            cons.append(left - right)
 
     for e in range(len(edges)-3):
         left = varsb[edges[e]] - varse[edges[e]]
@@ -493,45 +495,63 @@ def constraints(varsb, varse, disbp, disbm, debug=False):
         if not debug:
             cons.append(mdl.add_general_constraint(left, z[edges[e]],  f"bal_e{n}"))
         else:
-            cons.append(left)
+            cons.append(left - right)
 
     return np.array(cons)
 
-constraints(varsb, varse, disbp, disbm)
+constraints(varsbn, varsen, disbpn, disbmn)
 
+slacks = constraints(varsb_sol, varse_sol, disbp_sol, disbm_sol, debug=True)
+print("constraint_x0", slacks[:len(nodes)], slacks[len(nodes):])
 
-print("constraint_x0", constraints(varsb_sol, varse_sol, disbp_sol, disbm_sol, debug=True))
-
-def constraints_eq(varsb, varse, disbp, disbm, propdn,  var_sn, fl_rest1,fl_rest2,fl_rest3,debug=False):
+def constraints_eq(varsb, varse, disbp, disbm, prodp, debug=False):
     cons = []
+
     sn = 0
+    left = 0
     for e in range(len(edges)):
         if edges[e] in coeff:
             sn -= coeff[edges[e]] * varsb[edges[e]] * varsb[edges[e]] * varsb[edges[e]]
-    F = sn + 1.12 - prodpn[0]
-    cons.append(mdl.add_general_constraint(sn - prodpn[0], var_sn, f"sn_e{n}"))
+    #F = sn + 1.12 - prodpn[0]
+    if not debug:
+        cons.append(mdl.add_general_constraint(sn - prodp[0], var_sn, f"sn_e{n}"))
+    else:
+        cons.append(sn + 1.12 - prodp[0])
     # revers
     e = 9
-    F1 = varsb[e] - 29.3 #- x[2*len(edges)+10] # add disbal if it wxists
+    #F1 = varsb[e] - 29.3 #- x[2*len(edges)+10] # add disbal if it wxists
+    left += varsb[edges[e]]
 
-    cons.append(F1)
-    if debug:
-        cons.append(mdl.add_general_constraint(varsb[e], fl_rest1, f"flow_rest{e}"))
+    if not debug:
+        cons.append(mdl.add_general_constraint(left, fl_rest1, f"flow_rest{e}"))
+    else:
+        cons.append(varsb[edges[e]] - 29.3)
     e = 8
-    F1 = varsb[e] - 0.95 #- x[2*len(edges)+9]
-    cons.append(F1)
-
-    if debug:
-        cons.append(mdl.add_general_constraint(varsb[e], fl_rest2, f"flow_rest{e}"))
+    #F1 = varsb[e] - 0.95 #- x[2*len(edges)+9]
+    left += varsb[edges[e]]
+    if not debug:
+        cons.append(mdl.add_general_constraint(left, fl_rest2, f"flow_rest{e}"))
+    else:
+        cons.append(varsb[edges[e]] - 0.95)
     e = 2
-    F1 = varsb[edges[13]] - varse[edges[2]]+varsb[edges[6]]
-    cons.append(F1)
+    #F1 = varsb[edges[13]] - varse[edges[2]]+varsb[edges[6]]
 
-    if debug:
-        cons.append(mdl.add_general_constraint(F1, fl_rest3, f"flow_rest{e}"))
+    if not debug:
+        cons.append(mdl.add_general_constraint(varsb[edges[13]] - varse[edges[2]]+varsb[edges[6]], fl_rest3, f"flow_rest{e}"))
+    else:
+        cons.append(varsb[edges[13]] - varse[edges[2]]+varsb[edges[6]])
 
     return np.array(cons)
 
-constraints_eq(varsb, varse, disbp, disbm, propdn,  var_sn, fl_rest1,fl_rest2,fl_rest3,debug=False)
+constraints_eq(varsbn, varsen, disbpn, disbmn, prodpn, debug=False)
 
-constraints_eq(varsb, varse, disbp, disbm, propdn,  var_sn, fl_rest1,fl_rest2,fl_rest3,debug=True)
+print("constraint_eq_x0", constraints_eq(varsb_sol, varse_sol, disbp_sol, disbm_sol, prodp_sol, debug=True))
+
+mdl.write_mps("Ekater.mps")
+
+
+# result = mdl.solve_remote(name_mapping_file="Ekattest.map")
+# # result = mdl.solve()
+# # print("x =", result.get_variable_value(x))
+# # print("y =", result.get_variable_value(y))
+# print("Значение критерия =", result.get_objective_value())
