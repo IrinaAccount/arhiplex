@@ -268,7 +268,7 @@ mdl.set_objective_sense(ap.objective_sense.minimize)
 mdl.set_objective(expr= goal, sense=ap.objective_sense.minimize)
 
 start = time.time()
-result = mdl.solve_remote(name_mapping_file="ekater.map")
+result = mdl.solve()
 end = time.time()
 print(f"solve_remote {end  - start}s")
 
@@ -384,14 +384,22 @@ for i in range(len(edges)):
     right = 0
     if edges[i] in consumption:
         right += consumption[edges[i]]
-    v = mdl.add_variable(-np.inf, right, var_name=f'flow_aux_{i}')
+    v = mdl.add_variable(right, 1.05*right, var_name=f'flow_aux_{i}')#right>0
     z[edges[i]] = v
 
+relax = {}
+for i in range(len(edges)):
+    right = 0
+    if edges[i] in consumption:
+        right += coeff[edges[e]] * varsb[edges[e]] * varsb[edges[e]] * varsb[edges[e]]
+    v = mdl.add_variable(0, right, var_name=f'flow_aux_{i}')#right>0
+    relax[edges[i]] = v
+
 total_sn = 1.12
-var_sn =  mdl.add_variable(-1.05*total_sn, -total_sn, var_name=f'sn_aux_{i}')
-fl_rest1 = mdl.add_variable(2.93, 2.93*1.05, var_name=f'sn_aux_{1}')
-fl_rest2 = mdl.add_variable(0.95, 0.95*1.05, var_name=f'sn_aux_{2}')
-fl_rest3 = mdl.add_variable(0, 0*1.05, var_name=f'sn_aux_{3}')
+var_sn =  mdl.add_variable(-np.inf, -total_sn, var_name=f'sn_aux_{i}')
+fl_rest1 = mdl.add_variable(-np.inf, 2.93*1.05, var_name=f'sn_aux_{1}')
+fl_rest2 = mdl.add_variable(-np.inf, 0.95*1.05, var_name=f'sn_aux_{2}')
+fl_rest3 = mdl.add_variable(-np.inf, 0*1.05, var_name=f'sn_aux_{3}')
 
 prodpn = {}
 for i in range(1):
@@ -403,9 +411,11 @@ def objective(varsb, disbp, disbm, prodp):
     for e in edges:
         if e in coeff:
             goal_cube += coeff[e] * varsb[e] * varsb[e] * varsb[e]
+            goal_cube += relax[edges[e]]
     for n in nodes:
         goal_cube += 1e-5 * (disbp[n] + disbm[n])
     goal_cube += 1e-3 * prodp[0]
+    
     return goal_cube
 
 
@@ -429,12 +439,15 @@ varse_sol = x0[len(varsb):2*len(varsb)]
 disbp_sol = x0[len(varsb)*2:len(varsb)*2+len(disbp)]
 disbm_sol = x0[len(varsb)*2+len(disbp):len(varsb)*2+2*len(disbp)]
 prodp_sol = x0[len(varsb)*2+2*len(disbp):len(x0)]
+x0 += [coeff[edges[e]] * (varsb_sol[e] ** 3) for e in range(len(edges)) if e in coeff[edges[e]]]
+relax_sol = [coeff[edges[e]] * (varsb_sol[e] ** 3) for e in range(len(edges)) if e in coeff[edges[e]]]
 
 varsb_sol = dict(list(zip(edges, varsb_sol)))
 varse_sol = dict(list(zip(edges, varse_sol)))
 disbp_sol = dict(list(zip(nodes, disbp_sol)))
 disbm_sol = dict(list(zip(nodes, disbm_sol)))
 prodp_sol = dict(list(zip([0], prodp_sol)))
+relax_sol = dict(list(zip(edges, relax_sol)))
 
 goal_x0 = objective(varsb_sol, disbp_sol, disbm_sol, prodp_sol)
 print('goal(x0)', goal_x0)
@@ -443,7 +456,7 @@ sn_0 = sn(varsb_sol)
 print('sn(x0)', sn_0)
 
 
-def constraints(varsb, varse, disbp, disbm, debug=False):
+def constraints(varsb, varse, disbp, disbm, relax, debug=False):
     cons = []
     for n in range(len(nodes)):
         right = 0
@@ -468,6 +481,7 @@ def constraints(varsb, varse, disbp, disbm, debug=False):
         left = varsb[edges[e]] - varse[edges[e]]
         if edges[e] in coeff:
             left -= coeff[edges[e]] * varsb[edges[e]] * varsb[edges[e]] * varsb[edges[e]]
+            left += relax[edges[e]]
         right = 0
         if edges[e] in consumption:
             right += consumption[edges[e]]
@@ -476,6 +490,7 @@ def constraints(varsb, varse, disbp, disbm, debug=False):
             left += varsb[edges[e1]] - varse[edges[e1]]
             if edges[e1] in coeff:
                 left -= coeff[edges[e1]] * varsb[edges[e1]] * varsb[edges[e1]] * varsb[edges[e1]]
+                left = relax[edges[e1]]
             if edges[e1] in consumption:
                 right += consumption[edges[e1]]
         if e == 8:
@@ -483,6 +498,7 @@ def constraints(varsb, varse, disbp, disbm, debug=False):
             left += varsb[edges[e1]] - varse[edges[e1]]
             if edges[e1] in coeff:
                 left -= coeff[edges[e1]] * varsb[edges[e1]] * varsb[edges[e1]] * varsb[edges[e1]]
+                left += relax[edges[e1]]
             if edges[e1] in consumption:
                 right += consumption[edges[e1]]
         if e == 5:
@@ -490,6 +506,7 @@ def constraints(varsb, varse, disbp, disbm, debug=False):
             left += varsb[edges[e1]] - varse[edges[e1]]
             if edges[e1] in coeff:
                 left -= coeff[edges[e1]] * varsb[edges[e1]] * varsb[edges[e1]] * varsb[edges[e1]]
+                left += relax[edges[e1]]
             if edges[e1] in consumption:
                 right += consumption[edges[e1]]
         if not debug:
@@ -552,9 +569,9 @@ print("constraint_eq_x0", constraints_eq(varsb_sol, varse_sol, disbp_sol, disbm_
 
 mdl.write_mps("Ekater.mps")
 
-
+mdl.add_start_mip_values(x0)
 # result = mdl.solve_remote(name_mapping_file="Ekattest.map")
-# # result = mdl.solve()
+result = mdl.solve()
 # # print("x =", result.get_variable_value(x))
 # # print("y =", result.get_variable_value(y))
 # print("Значение критерия =", result.get_objective_value())
